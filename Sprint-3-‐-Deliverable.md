@@ -1,5 +1,3 @@
-# Sprint 3 - Deliverable
-
 ## Table of Contents
 
 - [1. Sprint 3 Overview](#1-sprint-3-overview)
