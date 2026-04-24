@@ -285,4 +285,4 @@ Link: FALTA LINK
 
 ### 9.2 Kanban Board
 
-Kanban for Sprint 3: FALTA LINK
+Kanban for Sprint 3: [Kanban](https://github.com/users/w-pollock/projects/4)
