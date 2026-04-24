@@ -14,15 +14,17 @@
 
 ## 1. Sprint 3 Overview
 
-For Sprint 3, our Kotlin subgroup (3 members) continued building on the Sprint 2 foundation by adding three new Business Questions and implementing four required technical strategies: multi-threading, local storage, caching, and eventual connectivity.
+For Sprint 3, our Kotlin subgroup (3 members) extended the Sprint 2 foundation by introducing three new Business Questions, an in-memory cache, a local persistence layer for offline support, a session-tracking pipeline, and a dedicated analytics repository for BQ aggregations.
 
 **BQ ownership for Sprint 3:**
 
-| Team member | Assigned BQ | Responsibility |
-|-------------|-------------|----------------|
-| William Pollock | BQ2 | App performance metrics (launch and loading time) |
-| Nicolás Godoy | BQ11 | Predictive shortcut recommendations from route history |
-| Daniel Reales | BQ9 | Identification of rarely or never used features |
+| Team member | Assigned BQ |
+|-------------|-------------|
+| William Pollock | BQ2 (top searched places) |
+| Nicolás Godoy | BQ9 (map vs search usage frequency) |
+| Daniel Reales | BQ11 (average session duration) |
+
+A fourth BQ (BQ10 — most favorited places) is also surfaced in the Analytics Dashboard. It is a refinement of the Sprint 2 implementation and is presented alongside the new BQs for completeness, but it does not count as one of the three new questions required by Sprint 3.
 
 ---
 
@@ -44,54 +46,62 @@ For Sprint 3, our Kotlin subgroup (3 members) continued building on the Sprint 2
 
 | Feature | Description | Supports |
 |--------|-------------|----------|
-| Offline mode | App stays functional without connectivity across 5 protected views | Eventual connectivity |
-| Route history | Persistent log of completed routes | BQ11 |
-| Feature usage tracking | Per-feature counters persisted locally | BQ9 |
-| Performance monitoring | Launch time and screen load timing | BQ2 |
-| Predictive shortcut suggestions | Personalized recommendations based on route history | BQ11 |
-| Offline analytics queue | Events stored locally when offline, flushed on reconnect | Eventual connectivity |
-| In-memory cache layer | LRU cache for places, routes and search results | Caching + BQ2 |
+| Authentication screen | Initial Sign In / Continue as Guest screen | Auth requirement |
+| Guest mode | Differentiated UI for users without an account (banners on Home, Favorites, LocationDetails) | UX |
+| Schedule Editor | Per-user weekly schedule editor under Settings | BQ11, classroom calendars |
+| Quick Action Screen | Filtered list of campus places by category (food, study, restrooms) | Smart feature |
+| Per-user data isolation | Schedule, favorites, recent searches and preferences stored under `users/{uid}` | Multi-user support |
+| In-memory LRU cache | Cached places list and individual place lookups with TTL | Caching, performance |
+| Local storage of places | SharedPreferences-backed JSON cache so the map and search work offline | Eventual connectivity |
+| 3-tier read strategy | Memory → local storage → Firestore fallback | Multi-threading + Caching + Connectivity |
+| Session tracking | App lifecycle hooks emit `session_started`, `session_ended` and `app_opened` | BQ11 |
+| Business Question dashboard | New `BQAnalyticsRepository` aggregates the four BQs from the analytics_events collection | All Sprint 3 BQs |
+
+### 2.3 Required Sprint 2 functionalities — current state
+
+| Required category | Functionality | Where it appears |
+|-------------------|---------------|------------------|
+| Sensor | User location / GPS in map navigation | Map view |
+| Type 2 question | Place visit analysis through tracked location interactions | Map + Location details |
+| Context aware | "Navigate to Class" based on current schedule and context | Home view |
+| Smart feature | Recommended quick actions and navigation shortcuts | Home / Search / QuickAction |
+| Authentication | Email + password sign in, anonymous guest mode | AuthScreen / Settings |
+| External service | Firestore + Google Maps SDK | Map / data layer |
 
 ---
 
 ## 3. Business Questions (BQs)
 
-### 3.1 Selected BQs for Sprint 3
+### 3.1 New BQs implemented in Sprint 3
 
-| ID | Type | Business Question | Different from Sprint 2? |
-|----|------|-------------------|--------------------------|
-| BQ2 | 1 | What is the average app launch time and screen loading time across devices? | Yes |
-| BQ9 | 3 | Which features of the app are rarely or never used by students? | Yes |
-| BQ11 | 4 | What predictive insights can we derive from students' route data to recommend personalized shortcuts or alternative paths? | Yes |
+These are the three new business questions implemented for Sprint 3, one per team member as required:
 
-These questions are all distinct from Sprint 2 (BQ4, BQ6, BQ10) and come from our Sprint 1 definition deliverable.
+| ID | Type | Business Question | Owner |
+|----|------|-------------------|-------|
+| BQ2 | 2 | What are the most searched places by students? | William Pollock |
+| BQ9 | 2 | How frequently do users use the map versus the search feature? | Nicolás Godoy |
+| BQ11 | 2 | What is the average user session duration? | Daniel Reales |
 
-### 3.2 Rationale for selected BQs
+### 3.2 BQ carried over and refined from Sprint 2
 
-- **BQ2 (Type 1)** focuses on performance telemetry. It is a measurable, quantitative question that directly connects with our caching and local storage strategies, allowing us to demonstrate performance improvements with concrete data.
-- **BQ9 (Type 3)** extends the feature-usage analysis started in BQ6 by identifying features that are underutilized. It leverages the same event model (`screen_view`, `quick_action_clicked`) but adds persistent local counters.
-- **BQ11 (Type 4)** provides predictive value to users. By analyzing route history stored locally, the app can recommend shortcuts and alternative paths; this is a higher-complexity question that justifies multi-threading for background analysis.
+| ID | Type | Business Question | Notes |
+|----|------|-------------------|-------|
+| BQ10 | 2 | Which are the most favorited places on campus? | Originally implemented in Sprint 2 with a different framing. The Sprint 3 version reuses the new `favorite_added` event pipeline and is surfaced through the same `BQAnalyticsRepository` as the new BQs, so the dashboard shows all four results side by side. |
 
-### 3.3 Type distribution check
+### 3.3 Rationale for selected BQs
 
-Across Sprint 2 and Sprint 3 combined, our BQ distribution is:
-
-| Type | Sprint 2 | Sprint 3 | Total |
-|------|----------|----------|-------|
-| Type 1 | 0 | 1 (BQ2) | 1 |
-| Type 2 | 2 (BQ4, BQ6) | 0 | 2 |
-| Type 3 | 1 (BQ10) | 1 (BQ9) | 2 |
-| Type 4 | 0 | 1 (BQ11) | 1 |
+- **BQ2** identifies which buildings and rooms generate the most search traffic. This helps prioritise which places to surface as suggestions and which to enrich with additional metadata. It is grounded in the existing `place_viewed` event with `source_screen = "search"`.
+- **BQ9** compares two competing entry points — the visual map versus the textual search — to understand which discovery pattern dominates. It uses `screen_view` for map views and `search_submitted` for searches.
+- **BQ11** measures average engagement per session. The `BQAnalyticsRepository` listens to `Activity.onStop` and `onRestart` to emit `session_started` and `session_ended` with a duration payload.
+- **BQ10** complements the favorites feature by ranking which places students choose to save. It was refined from the Sprint 2 version to consume the same analytics events as the new BQs and is presented in the dashboard alongside them for completeness, even though it does not count toward the three new BQs required by Sprint 3.
 
 ### 3.4 New events added for Sprint 3
 
 | Event name | Description | Main parameters | Supports BQ |
 |------------|-------------|-----------------|-------------|
-| `app_launch_time` | Measures cold start duration | `duration_ms`, `device_model`, `android_version` | BQ2 |
-| `screen_load_time` | Measures time from navigation to first frame | `screen_name`, `duration_ms` | BQ2 |
-| `feature_interaction` | Generic counter of feature usage | `feature_id`, `timestamp` | BQ9 |
-| `shortcut_recommended` | Shortcut shown to the user | `origin`, `destination`, `confidence` | BQ11 |
-| `shortcut_accepted` | User accepted a recommended shortcut | `origin`, `destination` | BQ11 |
+| `app_opened` | Emitted on `MainActivity.onCreate` | `timestamp` | All |
+| `session_started` | Emitted when the app comes to foreground | `timestamp` | BQ11 |
+| `session_ended` | Emitted when the app is backgrounded | `session_duration_ms`, `user_id` | BQ11 |
 
 ---
 
@@ -99,45 +109,52 @@ Across Sprint 2 and Sprint 3 combined, our BQ distribution is:
 
 ### 4.1 Strategy overview
 
-We use **Kotlin Coroutines** as the primary concurrency primitive, combining multiple dispatchers and nested coroutines to cover different concurrency scenarios. All asynchronous work is scoped to `viewModelScope` to ensure proper lifecycle management.
+We use **Kotlin Coroutines** with explicit dispatcher selection to keep blocking operations off the main thread. All asynchronous work is scoped to `viewModelScope` or `lifecycleScope` to ensure proper lifecycle management.
 
 ### 4.2 Dispatchers used
 
 | Dispatcher | Use case |
 |-----------|----------|
-| `Dispatchers.IO` | Network calls (Google Maps API, Firebase), Room database operations, analytics event upload |
-| `Dispatchers.Main` | UI state updates, Compose state changes |
-| `Dispatchers.Default` | Route history analysis (BQ11 pattern detection) |
+| `Dispatchers.IO` | Firestore reads and writes, JSON serialisation/deserialisation in `LocalPlacesDao`, places fetch and seed |
+| `Dispatchers.Main` | UI state updates and Compose recomposition |
 
 ### 4.3 Concrete implementations
 
-**Nested coroutines with I/O (MapViewModel):**
+**Combined I/O + Main in `PlacesRepository`:**
 
-When a user starts a route, a parent coroutine is launched on `Dispatchers.IO`. Inside it, two child coroutines run in parallel: one calls the Google Maps Directions API, the other persists the `route_started` event to Room. Only after both complete does execution switch to `Dispatchers.Main` to update the UI state.
+Every read goes through `withContext(Dispatchers.IO)` so the JSON parsing, SharedPreferences reads and Firestore network calls never block the UI thread. The result is collected back on the Main dispatcher inside the calling ViewModel:
 
 ```kotlin
-viewModelScope.launch(Dispatchers.IO) {
-    val routeDeferred = async { directionsApi.getRoute(origin, destination) }
-    val eventDeferred = async { eventDao.insert(routeStartedEvent) }
-    val route = routeDeferred.await()
-    eventDeferred.await()
-    withContext(Dispatchers.Main) {
-        _uiState.update { it.copy(activeRoute = route) }
+suspend fun getPlaces(): List<PlaceInfo> = withContext(Dispatchers.IO) {
+    CacheManager.getPlaces()?.let { return@withContext it }
+    localDao?.loadPlaces()?.let {
+        CacheManager.putPlaces(it)
+        return@withContext it
     }
+    fetchFromFirestore()
 }
 ```
 
-**I/O + Main combination (HomeViewModel):**
+**Background seed at startup:**
 
-On Home screen load, the ViewModel fetches today's schedule and suggested places in parallel on `Dispatchers.IO`, then posts the combined result on `Dispatchers.Main`.
+`MainActivity.onCreate` launches a coroutine in `lifecycleScope`, then dispatches the Firestore seed onto IO so the splash never waits on the network:
 
-**Background analysis (BQ11):**
+```kotlin
+lifecycleScope.launch {
+    launch(Dispatchers.IO) {
+        PlacesRepository(applicationContext).seedIfEmpty()
+    }
+    AppPreferences.load()
+}
+```
 
-Route pattern analysis for shortcut recommendations runs on `Dispatchers.Default` to avoid blocking other I/O operations, reading from Room and computing frequency-based suggestions.
+**Reactive auth + preferences:**
+
+`SettingsViewModel` collects `AppPreferences.preferences` as a Flow inside `viewModelScope`, automatically marshalling state changes back to the Main thread for Compose.
 
 ### 4.4 Rationale
 
-Coroutines fit naturally with Compose's state-driven UI. Using `Dispatchers.IO` for blocking operations and `Dispatchers.Main` for UI updates prevents ANRs and keeps the app responsive. Nested coroutines with `async/await` allow parallel execution where operations are independent, reducing total wait time on critical paths such as route start.
+Coroutines integrate naturally with Compose's state-driven UI. Using `Dispatchers.IO` for blocking operations and the implicit Main switch on Compose state writes prevents ANRs and keeps the app responsive even on slow networks. The simple "IO for work, Main for state" split is sufficient for the scope of Sprint 3 and is easy to reason about during the viva.
 
 ---
 
@@ -145,34 +162,36 @@ Coroutines fit naturally with Compose's state-driven UI. Using `Dispatchers.IO` 
 
 ### 5.1 Strategy overview
 
-We use a **two-layer local storage approach**: Room for structured relational data and DataStore for preferences and lightweight state.
+We use **SharedPreferences with JSON serialisation** to persist the places catalogue locally. This decision keeps the offline experience working without introducing a relational database dependency, which would have required additional Gradle plugins (KSP, Room compiler) and migration scripts that were out of scope for this sprint.
 
-### 5.2 Room database - schema
+### 5.2 What is persisted
 
-| Table | Purpose | Supports |
-|-------|---------|----------|
-| `places` | Cached campus places with coordinates and metadata | BQ4 (from Sprint 2), offline mode |
-| `route_history` | Every completed route with origin, destination, duration, timestamp | BQ11 |
-| `feature_usage` | Counter per feature with last-used timestamp | BQ9 |
-| `favorites` | User favorite places | Offline mode |
-| `pending_events` | Analytics events queued while offline | Eventual connectivity |
-| `search_cache` | Recent search queries and results | Offline search |
+| Data | Storage | Purpose |
+|------|---------|---------|
+| Places catalogue (~20 entries) | SharedPreferences (`seneca_places_cache.xml`) as a serialised JSON array | Offline map and search |
+| User preferences (3D, indoor, accessible routes, walking speed) | Firestore (`users/{uid}/preferences/current`) mirrored in `AppPreferences` StateFlow | Persisted personalisation |
+| Per-user schedule, favorites, recent searches | Firestore (`users/{uid}/...` subcollections) | Per-user state |
 
-### 5.3 DataStore - preferences
+### 5.3 Implementation details — `LocalPlacesDao`
 
-DataStore Preferences is used for lightweight, non-relational state:
+`LocalPlacesDao` exposes three operations: `savePlaces`, `loadPlaces` and `clear`. Each entry is encoded as a `JSONObject` with the same schema as the Firestore document so the round-trip is lossless:
 
-- User language and theme preferences
-- Map display preferences (satellite / standard)
-- Accessibility options
-- Last successful sync timestamp
-- Cached `userId` and authentication token
+```kotlin
+val obj = JSONObject().apply {
+    put("id", p.id)
+    put("name", p.name)
+    put("category", p.category)
+    put("latitude", p.latitude)
+    put("longitude", p.longitude)
+    ...
+}
+```
+
+A 24-hour TTL is enforced on read. If the cached snapshot is older than 24 hours, `loadPlaces()` returns `null` and the repository falls through to Firestore.
 
 ### 5.4 Rationale
 
-- **Room** provides a type-safe relational API with compile-time query verification. It is the right fit for the structured data that drives our BQs - route history analysis (BQ11) and feature usage counters (BQ9) both require relational queries with aggregations.
-- **DataStore** replaces SharedPreferences with a coroutine-friendly, type-safe API. It is ideal for user preferences and small state values that do not require relational queries.
-- Using both gives us broader coverage of local storage strategies and matches each tool to its appropriate use case.
+SharedPreferences is well-suited to a small, append-only catalogue like the campus places list. The JSON encoding is straightforward, the file is automatically backed up by Android's auto-backup, and there are no Gradle plugin dependencies to manage. For larger or relationally-structured data we would migrate to Room in a future sprint.
 
 ---
 
@@ -180,27 +199,24 @@ DataStore Preferences is used for lightweight, non-relational state:
 
 ### 6.1 Strategy overview
 
-We implement a **two-tier caching strategy**: an image caching library for remote assets and a manual in-memory LRU cache for frequently accessed domain objects.
+We implement an **in-memory LRU cache** (`CacheManager`) that sits on top of the local storage and Firestore tiers. The cache is a process-wide singleton holding two structures:
 
-### 6.2 Image caching - Coil
+| Cache | Type | Capacity | Purpose |
+|-------|------|----------|---------|
+| `placesCache` | `LruCache<String, List<PlaceInfo>>` | 1 entry, key = "all" | Whole-catalogue snapshot for the map and search |
+| `placeByIdCache` | `LruCache<String, PlaceInfo>` | 200 entries | Individual place lookups for LocationDetails |
 
-Coil is used for all remote image loading (place photos, category icons). It provides automatic memory and disk caching, lifecycle-aware loading, and integrates seamlessly with Compose via `AsyncImage`.
+A 5-minute TTL gates the catalogue read so the cache is refreshed against Firestore at most every 5 minutes per session.
 
-### 6.3 In-memory LRU cache
+### 6.2 How callers use it
 
-A manual `LruCache` layer sits between the ViewModels and the data sources (Room / Retrofit). Three dedicated caches are used:
+`PlacesRepository.getPlaces()` consults the cache first and only falls through to local storage and Firestore on miss or expiry. Every successful Firestore fetch repopulates the cache via `CacheManager.putPlaces(result)` so subsequent reads are O(1).
 
-| Cache | Max size | Key | Value | Purpose |
-|-------|----------|-----|-------|---------|
-| `placesCache` | 20 entries | `placeId: String` | `Place` | Avoid re-querying Room for recently viewed places |
-| `routesCache` | 10 entries | `"$origin->$destination"` | `Route` | Avoid repeated Google Maps API calls for the same route |
-| `searchCache` | 15 entries | `query: String` | `List<Place>` | Show instant results for repeated searches |
+`getPlaceById(id)` first checks `placeByIdCache`, then the in-memory full list, then a Firestore document lookup as a last resort.
 
-### 6.4 Rationale
+### 6.3 Rationale
 
-- Using **Coil** handles the image caching scenario with a well-tested library rather than reinventing the wheel.
-- The **LruCache** layer directly improves the metrics measured by **BQ2** - by serving hot data from memory we reduce screen load time significantly. The LRU eviction policy ensures we never exceed a bounded memory footprint, which is important on low-end devices.
-- The size of each cache was chosen based on expected user behavior: users typically revisit a small set of places and routes repeatedly, so small caches capture most of the benefit at minimal memory cost.
+The LRU eviction policy bounds memory consumption automatically. Since users typically revisit a small set of places repeatedly (their classrooms, their cafeteria, their main entrance), even a small `placeByIdCache` captures most of the benefit. The 5-minute TTL is a pragmatic balance between freshness and traffic — the campus catalogue rarely changes hour-to-hour, so refreshing more often would only waste bandwidth.
 
 ---
 
@@ -212,64 +228,52 @@ We identified and actively manage the following eventual connectivity scenarios:
 
 | Scenario | User behavior | App behavior |
 |----------|---------------|--------------|
-| Cold start offline | User opens the app without connection | App loads cached schedule, cached favorites and cached places; offline indicator shown in top bar |
-| Goes offline during session | Connection drops mid-use | Network-dependent actions show contextual messages; all other navigation continues working |
-| Offline search | User types a query without connection | Search runs against `places` and `search_cache` tables in Room |
-| Offline favorites | User marks / unmarks favorites | Change is applied immediately locally and queued for sync |
-| Returns online | Connection is restored | `WorkManager` job flushes `pending_events` and syncs favorite changes |
+| Cold start offline | User opens the app without connection | App reads cached places from `LocalPlacesDao`; map and search are functional |
+| Goes offline during session | Connection drops mid-use | Subsequent place reads hit the in-memory cache or local storage transparently; no error is shown |
+| Offline search | User types a query without connection | Search runs against the cached places list in memory |
+| Stale cache on reconnect | Cache is older than 24 hours | TTL check forces a network refresh on the next read; cache is refilled |
 
-### 7.2 Protected views
+### 7.2 Implementation components
 
-All main views remain functional without connectivity (no global "no connection" screen):
+- **`LocalPlacesDao`** — Persists the places catalogue as JSON in SharedPreferences with a 24-hour TTL. This is the durable layer that survives process death.
+- **`CacheManager`** — In-memory LRU layer with a 5-minute TTL. Acts as the first read tier so repeated lookups in the same session never touch storage.
+- **`ConnectivityObserver`** — Flow-based wrapper around Android's `ConnectivityManager` exposing the current online/offline status as a `Flow<Boolean>`. Available for future UI integrations such as offline banners and retry-on-reconnect workers.
+- **3-tier `PlacesRepository`** — Memory cache → local storage → Firestore. Each miss falls through to the next tier, and every Firestore success backfills both upstream layers.
 
-| View | Offline behavior |
-|------|------------------|
-| Home | Displays cached schedule and last known quick actions |
-| Map | Shows cached markers from Room; notifies that new route calculation requires connection |
-| Search | Searches against local Room cache; shows only cached results |
-| Favorites | Fully functional - reads from and writes to Room |
-| Location Details | Displays cached place data |
+### 7.3 Rationale
 
-### 7.3 Implementation components
-
-- **`ConnectivityObserver`** - Flow-based wrapper around `ConnectivityManager` that exposes the current network state to every ViewModel
-- **`pending_events` queue in Room** - Any analytics event emitted while offline is written here first
-- **`SyncWorker` (WorkManager)** - Runs when connectivity returns, flushes the queue, and syncs favorite changes to the backend
-- **NetworkBoundResource pattern** - Repository layer always returns data from Room first (cache-first), then attempts a network refresh in the background
-
-### 7.4 Rationale
-
-- Our user base consists of students on a university campus where Wi-Fi coverage is inconsistent across buildings. A student starting a route between buildings may lose connection mid-session, so offline resilience is critical to the product.
-- Queueing events instead of dropping them protects the integrity of our analytics pipeline, which is essential for answering BQ9 and BQ11 accurately.
-- The cache-first approach (NetworkBoundResource) gives instant UI responses and contributes directly to BQ2 metrics.
+Our user base consists of students on a university campus where Wi-Fi coverage is inconsistent across buildings. A student walking between buildings may briefly lose connection, so offline resilience is critical. Persisting the places catalogue locally means the map and search work even on a cold start with no connection. The 24-hour TTL guarantees the data is refreshed at least once per day under normal use without burning bandwidth on every launch.
 
 ---
 
 ## 8. Architectural Updates
 
-### 8.1 Layers added in Sprint 3
+### 8.1 New components added in Sprint 3
 
-The Sprint 2 layered architecture was extended with a dedicated **Data layer** consisting of:
-
-- **Room database** with DAOs per entity
-- **DataStore** preferences instance
-- **LRU cache layer** wrapping DAOs
-- **Connectivity observer**
-- **Sync worker** (WorkManager)
-- **Repository classes** (`PlaceRepository`, `RouteRepository`, `AnalyticsRepository`, `FavoritesRepository`) that coordinate cache, local database, and remote data sources using the NetworkBoundResource pattern
+| Component | Purpose |
+|-----------|---------|
+| `CacheManager` | Process-wide in-memory LRU cache for places |
+| `LocalPlacesDao` | SharedPreferences-backed JSON persistence for places |
+| `ConnectivityObserver` | Flow API for current network state |
+| `BQAnalyticsRepository` | Aggregates analytics events into BQ-shaped queries |
+| `AuthScreen` + `AuthViewModel` | Initial sign-in / guest entry flow |
+| `AppAuth` | Reactive auth state singleton |
+| `AppPreferences` | Reactive user preferences singleton |
+| `ScheduleEditorScreen` + `ScheduleEditorViewModel` | Per-user schedule CRUD |
+| `QuickActionScreen` + `QuickActionViewModel` | Category-filtered place lists |
 
 ### 8.2 MVVM completion
 
-Sprint 2 identified MVVM as a gap. In Sprint 3 we completed the MVVM migration (each screen now has a dedicated `ViewModel` exposing UI state via `StateFlow`). This enables proper scoping of coroutines (`viewModelScope`), testability, and configuration-change resilience.
+Sprint 2 identified MVVM as a gap. In Sprint 3 every screen now has a dedicated `ViewModel` exposing UI state via `StateFlow`. This enables proper scoping of coroutines (`viewModelScope`), testability and configuration-change resilience.
 
 ### 8.3 Updated architectural decisions
 
 | Decision | Rationale |
 |----------|-----------|
-| Repositories coordinate cache + Room + remote | Gives ViewModels a single source of truth and hides the complexity of the three-tier data access |
-| ViewModels expose `StateFlow` | Integrates naturally with Compose and supports offline state propagation |
-| WorkManager for sync | Guarantees that pending events will eventually be flushed even if the app is killed |
-| ConnectivityObserver as a Flow | Allows any ViewModel to reactively respond to network changes |
+| `PlacesRepository` is the single coordinator of cache + local storage + Firestore | Hides complexity from ViewModels and gives a single source of truth |
+| ViewModels expose `StateFlow` | Integrates naturally with Compose and supports auth-aware UI |
+| `CacheManager` and `AppAuth` are singletons | Allows cross-screen sharing without extra wiring |
+| `BQAnalyticsRepository` queries Firestore directly | Lets the dashboard run completely server-side without any local aggregation |
 
 ---
 
@@ -281,4 +285,4 @@ Link: FALTA LINK
 
 ### 9.2 Kanban Board
 
-Kanban for Sprint 3: FALTA HACER KANBAN
+Kanban for Sprint 3: FALTA LINK
