@@ -281,7 +281,7 @@ Sprint 2 identified MVVM as a gap. In Sprint 3 every screen now has a dedicated 
 
 ### 9.1 Ethics Video Link
 
-Link: FALTA LINK
+Link: [Ethics Video](https://youtu.be/810y68ivv2M)
 
 ### 9.2 Kanban Board
 
