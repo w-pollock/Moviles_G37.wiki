@@ -305,4 +305,4 @@ Link: [to be added]
 
 ### 12.2 Kanban Board
 
-Kanban for Sprint 4: [to be added]
+Kanban for Sprint 4: https://github.com/users/w-pollock/projects/6
