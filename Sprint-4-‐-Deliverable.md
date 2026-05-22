@@ -238,7 +238,7 @@ The frequent-routes feature aggregates the recorded journeys on `Dispatchers.IO`
 
 ### 8.1 Strategy overview
 
-[Describe the local storage approach used by the frequent-routes feature — for example SharedPreferences with JSON, or Room. Keep this consistent with what the code actually does.]
+[Describe the local storage approach used by the frequent-routes feature - for example SharedPreferences with JSON, or Room. Keep this consistent with what the code actually does.]
 
 ### 8.2 What is persisted
 
@@ -274,9 +274,9 @@ When the heatmap view requests aggregated data for a given time filter, the app 
 
 ### 10.2 Implementation components
 
-- `ConnectivityObserver` — exposes the current network state as a Flow.
-- Local persistence layers — places cache, route history, queued occupancy reports.
-- Offline banners — each protected view shows a contextual offline message.
+- `ConnectivityObserver` - exposes the current network state as a Flow.
+- Local persistence layers - places cache, route history, queued occupancy reports.
+- Offline banners - each protected view shows a contextual offline message.
 
 ---
 
