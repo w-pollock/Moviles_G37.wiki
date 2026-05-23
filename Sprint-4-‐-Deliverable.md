@@ -336,7 +336,7 @@ The Sprint 3 navigation bug (Home button) and the schedule visibility bug were f
 
 ### 12.1 Ethics Video Link
 
-Link: [to be added]
+Link: https://youtu.be/qqC8vTLC0hQ
 
 ### 12.2 Kanban Board
 
