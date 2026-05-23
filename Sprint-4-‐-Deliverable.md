@@ -195,23 +195,56 @@ Bucketing route points reduces the number of objects allocated when building the
 
 ### 6.2 Micro-optimization 2 - Unnecessary recompositions in a list
 
+The Frequent Routes view renders a `LazyColumn` of `FrequentRouteCard` items. While the screen is open, the ViewModel re-emits the route list every 500 ms (advancing a `tick` counter shown in the header and producing fresh `FrequentRoute` instances via `copy()`). Without a stable key on `items()` and without `@Immutable` on the data class, every tick forces every visible card to recompose even though the per-card values do not change. Adding `key = { it.pairKey }` and marking the data class `@Immutable` lets Compose match items across recompositions and trust value equality, so the cards are skipped.
+
+To make the effect visible in the screenshots, each card displays a small `recomp N` badge driven by a `SideEffect` counter, and the header shows the current tick.
+
 **6.2.1 Profiling before optimization**
 
-[INSERT screenshot of the Layout Inspector / recomposition counts showing how many times list items recompose before the optimization.]
+![Recomposition counts before the optimization](before.png)
 
-Description of the problem observed: the list recomposes more items than necessary on every state change because the items lack stable keys and the data class is treated as unstable.
+`tick` advances to 21 while the screen is open. Because `items()` is positional (no stable key) and the data class is treated as unstable (a `var` field is present), every card recomposes on every emission. The `recomp` badge climbs to 16 on every card during the capture window.
 
 **6.2.2 Implementation**
 
-[INSERT code snippet showing the added `key` parameter in the `items()` call, the data class marked stable, and any `remember` added.]
+```kotlin
+// FrequentRoute.kt
+@Immutable
+data class FrequentRoute(
+    val originId: String,
+    val originName: String,
+    val originLat: Double,
+    val originLng: Double,
+    val destinationId: String,
+    val destinationName: String,
+    val destinationLat: Double,
+    val destinationLng: Double,
+    val count: Int,
+    val firstSeenAt: Long,
+    val lastUsedAt: Long
+) {
+    val pairKey: String get() = "$originId|$destinationId"
+}
+```
+
+```kotlin
+// FrequentRoutesScreen.kt
+LazyColumn(...) {
+    items(items = uiState.routes, key = { it.pairKey }) { route ->
+        FrequentRouteCard(route = route)
+    }
+}
+```
 
 **6.2.3 Profiling after optimization**
 
-[INSERT screenshot of the recomposition counts after the optimization, showing fewer recompositions.]
+![Recomposition counts after the optimization](after.png)
+
+`tick` advances to 17 in the header during the capture, but every card's `recomp` badge stays at 0. Compose matches items by the stable `pairKey`, sees that the `@Immutable` `FrequentRoute` is value-equal to the previous emission, and skips the card composable entirely. The list does no per-tick work.
 
 **6.2.4 Justification**
 
-Providing stable keys lets Compose skip recomposing list items whose data has not changed, reducing CPU work on every state update and improving scroll performance.
+Stable keys let Compose match items across recompositions instead of treating them positionally. The `@Immutable` annotation lets Compose trust that equal inputs produce equal output and skip the function call. Together they remove per-tick recomposition work for the entire visible list, a cost that scales linearly with item count and dominates on long-running screens like Frequent Routes.
 
 ---
 
@@ -238,13 +271,15 @@ The frequent-routes feature aggregates the recorded journeys on `Dispatchers.IO`
 
 ### 8.1 Strategy overview
 
-[Describe the local storage approach used by the frequent-routes feature - for example SharedPreferences with JSON, or Room. Keep this consistent with what the code actually does.]
+The frequent-routes feature persists the user's route history with `SharedPreferences` and a single JSON-serialized list (`org.json.JSONArray`). The repository (`FrequentRoutesRepository`) keeps the canonical list in a `MutableStateFlow`, so the UI subscribes to in-memory state and the disk is only touched on write or on cold-start load. Cold-start reads happen synchronously in the repository constructor so the Frequent Routes view can render immediately when offline, with no Firestore round trip on the critical path.
+
+Each entry is keyed by `originId|destinationId`. Re-recording a route does not append a duplicate, it bumps the existing entry's `count` and `lastUsedAt`. The list is capped at 200 entries with LRU eviction by `lastUsedAt` so the prefs file stays small. Writes commit via `apply()` (asynchronous) since the in-memory `StateFlow` already reflects the new state.
 
 ### 8.2 What is persisted
 
 | Data | Storage | Purpose |
 |------|---------|---------|
-| Frequent route history | [local storage mechanism] | Offline access to the user's repeated routes |
+| Frequent route history | SharedPreferences JSON (file `frequent_routes_local`, key `routes`, LRU cap 200) | Offline access to the user's repeated routes |
 | Places catalogue | SharedPreferences JSON cache (from Sprint 3) | Offline map and search |
 
 ---
