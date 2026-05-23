@@ -175,19 +175,39 @@ This section documents two micro-optimizations. For each one we show the profili
 
 **6.1.1 Profiling before optimization**
 
-[INSERT screenshot of Android Studio Memory Profiler showing the memory peak while rendering the heatmap before the optimization. Note the peak value in MB.]
+<img width="1600" height="731" alt="WhatsApp Image 2026-05-23 at 1 05 54 AM" src="https://github.com/user-attachments/assets/2369cee1-1c1d-4aff-a640-e7f9f35fa4c5" />
 
-Description of the problem observed: when the heatmap view builds the heat layer from the full, unfiltered set of route points, the Memory Profiler shows a large allocation spike and the garbage collector runs frequently, causing visible jank while the map renders.
+Description of the problem observed: when the heatmap view builds the heat layer from the full, unfiltered set of route points, the Memory Profiler shows a large allocation spike and the garbage collector runs frequently, causing visible jank while the map renders. In this state the total memory peak reached approximately **459.9 MB**.
 
 **6.1.2 Implementation**
 
-[INSERT code snippet of the optimized heatmap building - for example, downsampling or bucketing route points before passing them to the HeatmapTileProvider, and reusing the provider instance instead of recreating it.]
+The optimization aggregates nearby route points into a grid of buckets before passing them to the `HeatmapTileProvider`. Instead of one weighted point per GPS coordinate, each grid cell becomes a single weighted point whose intensity equals the number of original points that fell inside it.
 
-The optimization aggregates nearby route points into buckets before building the heat layer, so the provider processes far fewer data points without changing the visual result.
+```kotlin
+private fun bucketPoints(points: List): List {
+    if (points.isEmpty()) return emptyList()
+    val precision = 10000.0
+    val buckets = HashMap<Pair, Int>()
+    for (p in points) {
+        val key = Math.round(p.latitude * precision) to
+                  Math.round(p.longitude * precision)
+        buckets[key] = (buckets[key] ?: 0) + 1
+    }
+    return buckets.map { (key, count) ->
+        WeightedLatLng(
+            lat = key.first / precision,
+            lng = key.second / precision,
+            intensity = count.toDouble()
+        )
+    }
+}
+```
+
+The optimization aggregates nearby route points into buckets before building the heat layer, so the provider processes far fewer data points without changing the visual result. The bucketing runs on `Dispatchers.Default` so the aggregation work does not block the UI thread.
 
 **6.1.3 Profiling after optimization**
 
-[INSERT screenshot of the Memory Profiler after the optimization, showing the reduced memory peak. Note the new peak value in MB.]
+<img width="1600" height="748" alt="WhatsApp Image 2026-05-23 at 1 12 10 AM" src="https://github.com/user-attachments/assets/24c496a1-30e8-4fd4-815d-3478cf32d801" />
 
 **6.1.4 Justification**
 
